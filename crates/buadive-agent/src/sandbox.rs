@@ -201,49 +201,29 @@ pub async fn run_sandbox_deterministic_tests(
     // Test direct UIA typing, clicking, toggling, and incrementing
     let t2 = Instant::now();
     let mut current_snap = snap;
-    if let Some(eid) = edit_id {
-        if let Ok(r) = harness
-            .executor
-            .execute(
-                "type_text",
-                &serde_json::json!({ "id": eid, "text": "BUADive Fast", "clear": true }),
-                Some(&current_snap),
-                cfg,
-            )
-            .await
-        {
-            if let Some(ns) = r.new_snapshot {
-                current_snap = ns;
+    let mut errors = Vec::new();
+    for (tool, args) in [
+        ("type_text", serde_json::json!({ "id": edit_id, "text": "BUADive Fast", "clear": true })),
+        ("click", serde_json::json!({ "name": "Submit Query" })),
+        ("toggle", serde_json::json!({ "name": "Enable Turbo" })),
+        ("click", serde_json::json!({ "name": "Increment Counter" })),
+    ] {
+        if tool == "type_text" && edit_id.is_none() {
+            continue;
+        }
+        if let Err(e) = harness.executor.execute(tool, &args, Some(&current_snap), cfg).await {
+            errors.push(format!("{tool}: {e:#}"));
+        }
+        // Post-action observation can switch to another foreground window and replace
+        // the cached element IDs. Refresh the sandbox before using those IDs again.
+        match harness.executor.uia.snapshot_window(sandbox.hwnd, 40).await {
+            Ok(snapshot) => current_snap = snapshot,
+            Err(e) => {
+                errors.push(format!("Sandbox refresh failed: {e:#}"));
+                break;
             }
         }
     }
-    let _ = harness
-        .executor
-        .execute(
-            "click",
-            &serde_json::json!({ "name": "Submit Query" }),
-            Some(&current_snap),
-            cfg,
-        )
-        .await;
-    let _ = harness
-        .executor
-        .execute(
-            "toggle",
-            &serde_json::json!({ "name": "Enable Turbo" }),
-            Some(&current_snap),
-            cfg,
-        )
-        .await;
-    let _ = harness
-        .executor
-        .execute(
-            "click",
-            &serde_json::json!({ "name": "Increment Counter" }),
-            Some(&current_snap),
-            cfg,
-        )
-        .await;
 
     tokio::time::sleep(Duration::from_millis(120)).await;
     let st = sandbox.state();
@@ -254,7 +234,7 @@ pub async fn run_sandbox_deterministic_tests(
         passed,
         steps: 4,
         duration_ms: t2.elapsed().as_millis() as u64,
-        details: st.status_label,
+        details: if errors.is_empty() { st.status_label } else { errors.join(", ") },
         run_id: None,
     });
 

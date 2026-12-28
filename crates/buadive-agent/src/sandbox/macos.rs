@@ -108,6 +108,7 @@ pub fn run_sandbox_window_process(state_file: &Path) -> Result<()> {
         content.addSubview(view);
     }
     window.makeKeyAndOrderFront(None);
+    app.activate();
     persist(&state, state_file);
     app.run();
     Ok(())

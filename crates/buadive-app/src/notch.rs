@@ -1554,6 +1554,35 @@ fn idle_drop_has_a_transparent_silhouette_and_blue_mark() {
     assert!(frame.pixels().iter().any(|p| p.blue() > 200 && p.red() < 120));
 }
 
+#[test]
+fn floating_mark_is_optically_centered_at_rest_and_during_press() {
+    for scale in [1., 2., 3.] {
+        let mut motion = NotchMotion::new(true);
+        for pressed in [false, true] {
+            motion.pressed = pressed;
+            motion.advance(false, true, 0., 0., true);
+            let frame = paint_shell(motion, scale).unwrap();
+            let (w, h) = (frame.width(), frame.height());
+            let (mut top, mut bottom) = (h, 0);
+            let (mut weight, mut moment) = (0., 0.);
+            for (i, pixel) in frame.pixels().iter().enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                let brightness = 0.21 * pixel.red() as f32 + 0.72 * pixel.green() as f32
+                    + 0.07 * pixel.blue() as f32;
+                weight += brightness;
+                moment += brightness * (x as f32 + 0.5);
+                if pixel.blue() > 32 {
+                    top = top.min(y);
+                    bottom = bottom.max(y + 1);
+                }
+            }
+            assert!(weight > 0. && top < bottom);
+            assert!((moment / weight - w as f32 * 0.5).abs() < 0.5);
+            assert!(top.abs_diff(h - bottom) <= 1);
+        }
+    }
+}
+
 // The same silhouette and mark follow the springs through press, release and reversal.
 fn paint_shell(motion: NotchMotion, scale: f32) -> Option<Pixmap> {
     let w = (motion.width() * scale).round();
@@ -1572,9 +1601,12 @@ fn paint_shell(motion: NotchMotion, scale: f32) -> Option<Pixmap> {
     // Keep the mark centered during the press preview, then lead the content in.
     let progress = reveal(t / 0.48, 0.13);
     let size = (17. + t) * scale;
+    // The arrow is heavier on the right. Align its brightness centroid (x ≈ 46.6)
+    // horizontally and its visible bounds (y = 42) vertically in the 96×96 asset.
     let lift = motion.lift.value;
-    let idle_x = w * 0.5 - scale * (1. - lift);
-    let idle_y = (motion.header_y() - 1.5) * scale * (1. - lift) + h * 0.5 * lift;
+    let idle_x = w * 0.5 - scale * (1. - lift) + size * (1.4 / 96.) * lift;
+    let idle_y = (motion.header_y() - 1.5) * scale * (1. - lift)
+        + (h * 0.5 + size * (6. / 96.)) * lift;
     let cx = idle_x * (1. - progress) + (22. + 2. * detail) * scale * progress;
     let cy = idle_y * (1. - progress) + motion.header_y() * scale * progress;
     let mut stamp = |logo: &Pixmap, opacity: f32| {

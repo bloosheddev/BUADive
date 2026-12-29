@@ -178,6 +178,14 @@ impl NotchMotion {
         Self { lift, ..Self::default() }
     }
 
+    // Idle repaints can run without an animation tick, e.g. after losing focus.
+    // Keep the painted silhouette and platform inset on the same saved setting.
+    fn sync_idle_lift(&mut self, floating: bool) {
+        if self.open.value == 0. && !self.pressed {
+            self.lift = Self::new(floating).lift;
+        }
+    }
+
     fn advance(&mut self, expanded: bool, compact: bool, extra: f32, dt: f32, reduced: bool) -> bool {
         // A held idle notch grows by about 22 x 3 points, below the content reveal.
         // Release retargets these same springs so even a quick tap carries its velocity.
@@ -989,7 +997,11 @@ fn render_and_present(hwnd: Window) {
     let Some(st) = guard.as_mut() else { return };
     // Presenting would show the window again. The animation tick still runs while hidden,
     // because it is also what watches for Esc during a task.
-    if st.shared.config.read().hide_notch {
+    let (hidden, floating) = {
+        let cfg = st.shared.config.read();
+        (cfg.hide_notch, cfg.floating_notch)
+    };
+    if hidden {
         st.press_origin = None;
         st.motion.pressed = false;
         st.tracking_mouse = false;
@@ -999,6 +1011,9 @@ fn render_and_present(hwnd: Window) {
         drop(guard);
         hide(hwnd);
         return;
+    }
+    if !st.timer_running {
+        st.motion.sync_idle_lift(floating);
     }
     let voice = st.shared.voice.ui_state();
     let live = live_status(st);
@@ -1543,6 +1558,22 @@ fn paint_compact_notch(
     }
 
     Some(frame)
+}
+
+#[test]
+fn idle_redraw_after_collapse_preserves_the_floating_preference() {
+    for compact in [true, false] {
+        for floating in [true, false] {
+            let mut motion = NotchMotion::new(!floating);
+            motion.advance(true, compact, 0., 0., true);
+            motion.advance(false, compact, 0., 0., true);
+            motion.sync_idle_lift(floating);
+            let frame = paint_shell(motion, 2.).unwrap();
+            assert_eq!(motion.lift.value, if floating { 1. } else { 0. });
+            assert_eq!(frame.pixel(10, 0).unwrap().alpha(), if floating { 0 } else { 255 });
+            assert_eq!(frame.pixel(frame.width() / 2, 0).unwrap().alpha(), 255);
+        }
+    }
 }
 
 #[test]

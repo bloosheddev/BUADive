@@ -1586,9 +1586,15 @@ fn idle_drop_has_a_transparent_silhouette_and_blue_mark() {
 }
 
 #[test]
-fn floating_mark_is_optically_centered_at_rest_and_during_press() {
+fn floating_mark_stays_centered_after_collapse_and_during_press() {
     for scale in [1., 2., 3.] {
         let mut motion = NotchMotion::new(true);
+        motion.advance(true, false, 0., 0., true);
+        for _ in 0..60 {
+            if motion.advance(false, false, 0., 1. / 60., false) { break; }
+        }
+        assert!(!motion.moving());
+        motion.sync_idle_lift(true);
         for pressed in [false, true] {
             motion.pressed = pressed;
             motion.advance(false, true, 0., 0., true);
